@@ -1,0 +1,499 @@
+import numpy as np
+import streamlit as st
+import math
+import matplotlib.pyplot as plt
+from task4 import convolution 
+from task5 import DFT,IDFT
+
+def plot_signal_comparison(actual_inds, actual_vals, reference_inds, reference_vals):
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        figure1, axis1 = plt.subplots(figsize=(4, 3))
+        axis1.plot(actual_inds, actual_vals, marker='o', color='blue')
+        axis1.set_title("Actual Signal", fontsize=10)
+        axis1.set_xlabel("n")
+        axis1.set_ylabel("Amplitude")
+        axis1.grid(True)
+        st.pyplot(figure1, use_container_width=True)
+    with col_b:
+        figure2, axis2 = plt.subplots(figsize=(4, 3))
+        axis2.plot(reference_inds, reference_vals, marker='o', color='green')
+        axis2.set_title("Expected Signal", fontsize=10)
+        axis2.set_xlabel("n")
+        axis2.set_ylabel("Amplitude")
+        axis2.grid(True)
+        st.pyplot(figure2, use_container_width=True)
+    with col_c:
+        figure3, axis3 = plt.subplots(figsize=(4, 3))
+        diff = np.round(np.array(reference_vals) - np.array(actual_vals))
+        axis3.plot(reference_inds, diff, marker='o', color='red')
+        axis3.set_title(f"Error", fontsize=10)
+        axis3.set_xlabel("n")
+        axis3.set_ylabel("Error")
+        axis3.grid(True)
+        st.pyplot(figure3, use_container_width=True)
+
+def plot_filter_comparison(actual_inds, actual_vals, reference_inds, reference_vals):
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        figure1, axis1 = plt.subplots(figsize=(4, 3))
+        axis1.plot(actual_inds, actual_vals, marker='o', color='blue')
+        axis1.set_title("Actual Filter", fontsize=10)
+        axis1.set_xlabel("n")
+        axis1.set_ylabel("Amplitude")
+        axis1.grid(True)
+        st.pyplot(figure1, use_container_width=True)
+    with col_b:
+        figure2, axis2 = plt.subplots(figsize=(4, 3))
+        axis2.plot(reference_inds, reference_vals, marker='o', color='green')
+        axis2.set_title("Expected Filter", fontsize=10)
+        axis2.set_xlabel("n")
+        axis2.set_ylabel("Amplitude")
+        axis2.grid(True)
+        st.pyplot(figure2, use_container_width=True)
+    with col_c:
+        figure3, axis3 = plt.subplots(figsize=(4, 3))
+        diff = np.round(np.array(reference_vals) - np.array(actual_vals))
+        axis3.plot(reference_inds, diff, marker='o', color='red')
+        axis3.set_title(f"Error", fontsize=10)
+        axis3.set_xlabel("n")
+        axis3.set_ylabel("Error")
+        axis3.grid(True)
+        st.pyplot(figure3, use_container_width=True)
+
+def perform_fast_conv(sig_vals, filt_vals):
+    len_sig = len(sig_vals)
+    len_filt = len(filt_vals)
+    total_len = len_sig + len_filt - 1
+    sig_padded = np.pad(sig_vals, (0, total_len - len_sig), 'constant')
+    filt_padded = np.pad(filt_vals, (0, total_len - len_filt), 'constant')
+    sig_freq = DFT(sig_padded)
+    filt_freq = DFT(filt_padded)
+    prod_freq = sig_freq * filt_freq
+    time_domain = IDFT(prod_freq)
+    return np.real(time_domain).tolist()
+
+def select_window_type(attenuation):
+    if attenuation <= 21:
+        return "Rectangular"
+    elif attenuation <= 44:
+        return "Hanning"
+    elif attenuation <= 53:
+        return "Hamming"
+    else:
+        return "Blackman"
+
+def calculate_filter_order(win_type, trans_band, samp_freq):
+    norm_trans = trans_band / samp_freq
+    if win_type == "Rectangular":
+        order = 0.9 / norm_trans
+    elif win_type == "Hanning":
+        order = 3.1 / norm_trans
+    elif win_type == "Hamming":
+        order = 3.3 / norm_trans
+    elif win_type == "Blackman":
+        order = 5.5 / norm_trans
+    order = math.ceil(order)
+    if order % 2 == 0:
+        order = order + 1
+    return order
+
+def compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal=0):
+    norm_cutoff1 = 0
+    norm_cutoff2 = 0
+    if filt_type == "Low pass":
+        norm_cutoff1 = (cutoff1_ideal + (trans_band / 2)) / samp_freq
+    if filt_type == "High pass":
+        norm_cutoff1 = (cutoff1_ideal - (trans_band / 2)) / samp_freq
+    if filt_type == "Band pass":
+        norm_cutoff1 = (cutoff1_ideal - (trans_band / 2)) / samp_freq
+        norm_cutoff2 = (cutoff2_ideal + (trans_band / 2)) / samp_freq
+    if filt_type == "Band stop":
+        norm_cutoff1 = (cutoff1_ideal + (trans_band / 2)) / samp_freq
+        norm_cutoff2 = (cutoff2_ideal - (trans_band / 2)) / samp_freq
+    return norm_cutoff1, norm_cutoff2
+
+def generate_filter_coeffs(filt_type, order, norm_cutoff1, norm_cutoff2):
+    half_order = math.floor(order / 2)
+    pi_val = np.pi
+    coeffs = []
+    if filt_type == "Low pass":
+        coeffs.append(2 * norm_cutoff1)
+        for idx in range(1, half_order + 1):
+            val = (2 * norm_cutoff1 * math.sin(idx * 2 * pi_val * norm_cutoff1)) / (idx * 2 * pi_val * norm_cutoff1)
+            coeffs.append(val)
+    elif filt_type == "High pass":
+        coeffs.append(1 - (2 * norm_cutoff1))
+        for idx in range(1, half_order + 1):
+            val = (-2 * norm_cutoff1 * math.sin(idx * 2 * pi_val * norm_cutoff1)) / (idx * 2 * pi_val * norm_cutoff1)
+            coeffs.append(val)
+    elif filt_type == "Band pass":
+        coeffs.append(2 * (norm_cutoff2 - norm_cutoff1))
+        for idx in range(1, half_order + 1):
+            val = ((2 * norm_cutoff2 * math.sin(idx * 2 * pi_val * norm_cutoff2)) / (idx * 2 * pi_val * norm_cutoff2)) - ((2 * norm_cutoff1 * math.sin(idx * 2 * pi_val * norm_cutoff1)) / (idx * 2 * pi_val * norm_cutoff1))
+            coeffs.append(val)
+    elif filt_type == "Band stop":
+        coeffs.append(1 - 2 * (norm_cutoff2 - norm_cutoff1))
+        for idx in range(1, half_order + 1):
+            val = ((2 * norm_cutoff1 * math.sin(idx * 2 * pi_val * norm_cutoff1)) / (idx * 2 * pi_val * norm_cutoff1)) - ((2 * norm_cutoff2 * math.sin(idx * 2 * pi_val * norm_cutoff2)) / (idx * 2 * pi_val * norm_cutoff2))
+            coeffs.append(val)
+    return coeffs
+
+def generate_window_coeffs(win_type, order):
+    half_order = math.floor(order / 2)
+    pi_val = np.pi
+    coeffs = []
+    if win_type == "Rectangular":
+        for idx in range(0, half_order + 1):
+            coeffs.append(1)
+    elif win_type == "Hanning":
+        for idx in range(0, half_order + 1):
+            val = 0.5 + (0.5 * math.cos((2 * pi_val * idx) / order))
+            coeffs.append(val)
+    elif win_type == "Hamming":
+        for idx in range(0, half_order + 1):
+            val = 0.54 + (0.46 * math.cos((2 * pi_val * idx) / order))
+            coeffs.append(val)
+    elif win_type == "Blackman":
+        for idx in range(0, half_order + 1):
+            val = 0.42 + (0.5 * math.cos((2 * pi_val * idx) / (order - 1))) + (0.08 * math.cos((4 * pi_val * idx) / (order - 1)))
+            coeffs.append(val)
+    return coeffs
+
+def design_fir_filter(filt_type, win_type, order, norm_cutoff1, norm_cutoff2=0):
+    half_order = math.floor(order / 2)
+    filt_coeffs = generate_filter_coeffs(filt_type, order, norm_cutoff1, norm_cutoff2)
+    win_coeffs = generate_window_coeffs(win_type, order)
+    designed_coeffs = (np.array(filt_coeffs) * np.array(win_coeffs)).tolist()
+    inds = []
+    vals = []
+    coeff_dict = {}
+    for idx in range(-half_order, half_order + 1):
+        coeff_dict[idx] = designed_coeffs[abs(idx)]
+    inds = list(coeff_dict.keys())
+    vals = list(coeff_dict.values())
+    return inds, vals
+
+def load_signal_data(file_path):
+    inds = []
+    vals = []
+    with open(file_path, "r", encoding="utf-8", errors="ignore") as file:
+        content = file.readlines()[3:]
+    for entry in content:
+        segments = entry.strip().split()
+        if len(segments) >= 2:
+            inds.append(int(segments[0]))
+            vals.append(float(segments[1]))
+    return inds, vals
+
+def validate_signals(ref_file, user_inds, user_vals):
+    ref_inds = []
+    ref_vals = []
+    with open(ref_file, 'r') as file:
+        line = file.readline()
+        line = file.readline()
+        line = file.readline()
+        line = file.readline()
+        while line:
+            cleaned = line.strip()
+            if len(cleaned.split(' ')) == 2:
+                segments = line.split(' ')
+                idx_val = int(segments[0])
+                amp_val = float(segments[1])
+                ref_inds.append(idx_val)
+                ref_vals.append(amp_val)
+                line = file.readline()
+            else:
+                break
+    print("Current Output Test file is: ")
+    print(ref_file)
+    print("\n")
+    if (len(ref_vals) != len(user_vals)) and (len(ref_inds) != len(user_inds)):
+        print("Test case failed, your signal have different length from the expected one")
+        return
+    for pos in range(len(user_inds)):
+        if user_inds[pos] != ref_inds[pos]:
+            print("Test case failed, your signal have different indicies from the expected one")
+            return
+    for pos in range(len(ref_vals)):
+        if abs(user_vals[pos] - ref_vals[pos]) < 0.01:
+            continue
+        else:
+            print("Test case failed, your signal have different values from the expected one")
+            return
+    print("Test case passed successfully")
+    return True
+
+def run_fir_app():
+    st.subheader("User Input")
+    selected_file = st.selectbox("Select file", ["Task 7\Practical Task\FIR test cases\Testcase 2\ecg400.txt"])
+    filt_type = st.selectbox("Select filter type", ["Low pass", "High pass", "Band pass", "Band stop"])
+    samp_freq = st.number_input("Sampling Frequency (Hz)", min_value=1.0, value=8000.0)
+    atten_stop = st.number_input("Stop Band Attenuation (dB)", min_value=0.0, value=50.0)
+    trans_band = st.number_input("Transition Band (Hz)", min_value=1.0, value=500.0)
+    if filt_type in ["Low pass", "High pass"]:
+        cutoff1 = st.number_input("Cutoff Frequency Fc (Hz)", min_value=1.0, value=1000.0)
+        cutoff2 = 0
+    else:
+        cutoff1 = st.number_input("Lower Cutoff Frequency Fc1 (Hz)", min_value=1.0, value=1000.0)
+        cutoff2 = st.number_input("Upper Cutoff Frequency Fc2 (Hz)", min_value=1.0, value=2000.0)
+    win_type = select_window_type(atten_stop)
+    filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+    norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1, cutoff2)
+    filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+    sig_inds, sig_vals = load_signal_data(selected_file)
+    filtered_inds, filtered_vals = convolution(sig_inds, sig_vals, filt_inds, filt_vals)
+    if st.button("Generate Filtered Signal"):
+        figure, axis = plt.subplots(figsize=(4, 3))
+        axis.plot(filtered_inds, filtered_vals, marker='o', color='blue')
+        axis.set_title("Filtered Signal", fontsize=10)
+        axis.set_xlabel("n")
+        axis.set_ylabel("Amplitude")
+        axis.grid(True)
+        st.pyplot(figure, use_container_width=True)
+        output_path = "Task 7\Practical Task\Test.txt"
+        with open(output_path, "w") as file:
+            for idx, val in zip(filt_inds, filt_vals):
+                file.write(f"{idx} {val}\n")
+    st.subheader("Low Pass Filter")
+    if st.button("Test Case 1"):
+        filt_type = "Low pass"
+        samp_freq = 8000
+        atten_stop = 50
+        cutoff_ideal = 1500
+        trans_band = 500
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff, _ = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff_ideal)
+        actual_inds, actual_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 1\LPFCoefficients.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        plot_filter_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 2 (Convolution)"):
+        filt_type = "Low pass"
+        samp_freq = 8000
+        atten_stop = 50
+        cutoff_ideal = 1500
+        trans_band = 500
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff, _ = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 2\ecg400.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 2\ecg_low_pass_filtered.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_inds, actual_vals = convolution(sig_inds, sig_vals, filt_inds, filt_vals)
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 2 (Fourier)"):
+        filt_type = "Low pass"
+        samp_freq = 8000
+        atten_stop = 50
+        cutoff_ideal = 1500
+        trans_band = 500
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff, _ = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 2\ecg400.txt"
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 2\ecg_low_pass_filtered.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_vals = perform_fast_conv(sig_vals, filt_vals)
+        actual_inds = list(range(len(actual_vals)))
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    st.subheader("High Pass Filter")
+    if st.button("Test Case 3"):
+        filt_type = "High pass"
+        samp_freq = 8000
+        atten_stop = 70
+        cutoff_ideal = 1500
+        trans_band = 500
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff, _ = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff_ideal)
+        actual_inds, actual_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 3\HPFCoefficients.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        plot_filter_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 4 (Convolution)"):
+        filt_type = "High pass"
+        samp_freq = 8000
+        atten_stop = 70
+        cutoff_ideal = 1500
+        trans_band = 500
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff, _ = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 4\ecg400.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 4\ecg_high_pass_filtered.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_inds, actual_vals = convolution(sig_inds, sig_vals, filt_inds, filt_vals)
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 4 (Fourier)"):
+        filt_type = "High pass"
+        samp_freq = 8000
+        atten_stop = 70
+        cutoff_ideal = 1500
+        trans_band = 500
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff, _ = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 4\ecg400.txt"
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 4\ecg_high_pass_filtered.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_vals = perform_fast_conv(sig_vals, filt_vals)
+        actual_inds = list(range(len(actual_vals)))
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    st.subheader("Band Pass Filter")
+    if st.button("Test Case 5"):
+        filt_type = "Band pass"
+        samp_freq = 1000
+        atten_stop = 60
+        cutoff1_ideal = 150
+        cutoff2_ideal = 250
+        trans_band = 50
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal)
+        actual_inds, actual_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 5\BPFCoefficients.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        plot_filter_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 6 (Convolution)"):
+        filt_type = "Band pass"
+        samp_freq = 1000
+        atten_stop = 60
+        cutoff1_ideal = 150
+        cutoff2_ideal = 250
+        trans_band = 50
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 6\ecg400.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 6\ecg_band_pass_filtered.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_inds, actual_vals = convolution(sig_inds, sig_vals, filt_inds, filt_vals)
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 6 (Fourier)"):
+        filt_type = "Band pass"
+        samp_freq = 1000
+        atten_stop = 60
+        cutoff1_ideal = 150
+        cutoff2_ideal = 250
+        trans_band = 50
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 6\ecg400.txt"
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 6\ecg_band_pass_filtered.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_vals = perform_fast_conv(sig_vals, filt_vals)
+        actual_inds = list(range(len(actual_vals)))
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    st.subheader("Band Stop Filter")
+    if st.button("Test Case 7"):
+        filt_type = "Band stop"
+        samp_freq = 1000
+        atten_stop = 60
+        cutoff1_ideal = 150
+        cutoff2_ideal = 250
+        trans_band = 50
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal)
+        actual_inds, actual_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 7\BSFCoefficients.txt"
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        plot_filter_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 8 (Convolution)"):
+        filt_type = "Band stop"
+        samp_freq = 1000
+        atten_stop = 60
+        cutoff1_ideal = 150
+        cutoff2_ideal = 250
+        trans_band = 50
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 8\ecg400.txt"
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 8\ecg_band_stop_filtered.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_inds, actual_vals = convolution(sig_inds, sig_vals, filt_inds, filt_vals)
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
+    if st.button("Test Case 8 (Fourier)"):
+        filt_type = "Band stop"
+        samp_freq = 1000
+        atten_stop = 60
+        cutoff1_ideal = 150
+        cutoff2_ideal = 250
+        trans_band = 50
+        win_type = select_window_type(atten_stop)
+        filter_order = calculate_filter_order(win_type, trans_band, samp_freq)
+        norm_cutoff1, norm_cutoff2 = compute_normalized_cutoffs(filt_type, samp_freq, trans_band, cutoff1_ideal, cutoff2_ideal)
+        filt_inds, filt_vals = design_fir_filter(filt_type, win_type, filter_order, norm_cutoff1, norm_cutoff2)
+        sig_path = "Task 7\Practical Task\FIR test cases\Testcase 8\ecg400.txt"
+        ref_path = "Task 7\Practical Task\FIR test cases\Testcase 8\ecg_band_stop_filtered.txt"
+        sig_inds, sig_vals = load_signal_data(sig_path)
+        ref_inds, ref_vals = load_signal_data(ref_path)
+        actual_vals = perform_fast_conv(sig_vals, filt_vals)
+        actual_inds = list(range(len(actual_vals)))
+        plot_signal_comparison(actual_inds, actual_vals, ref_inds, ref_vals)
+        if validate_signals(ref_path, actual_inds, actual_vals):
+            st.write("Test case passed successfully")
+        else:
+            st.write("Test case failed")
