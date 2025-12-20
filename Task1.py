@@ -170,11 +170,40 @@ def validate_fir_signals(ref_file, user_inds, user_vals):
     return True
 
 # ---------------------- File I/O helpers ----------------------
+def read_single_column_signal(filename):
+    """
+    Read a signal file that contains only values (one per line, no headers or indices).
+    Returns (indices_list, values_list) where indices are 0..N-1
+    """
+    indices = []
+    values = []
+    if not os.path.exists(filename):
+        return indices, values
+    try:
+        with open(filename, "r") as f:
+            lines = f.readlines()
+        for i, line in enumerate(lines):
+            line = line.strip()
+            if line:  # Skip empty lines
+                try:
+                    val = float(line)
+                    indices.append(i)
+                    values.append(val)
+                except:
+                    continue
+        # Re-index from 0 to N-1
+        indices = list(range(len(values)))
+    except:
+        pass
+    return indices, values
+
 def read_signal_from_file(filename):
     """
     Read the project's simple format:
     skip first two header lines, next line N, then N lines of "index value"
     Returns (indices_list, values_list)
+    
+    Falls back to single-column format (values only) if standard format fails.
     """
     indices = []
     values = []
@@ -183,23 +212,28 @@ def read_signal_from_file(filename):
     with open(filename, "r") as f:
         lines = f.readlines()
     if len(lines) < 3:
-        return [], []
-    lines = lines[2:]
+        # Try single-column format for short files
+        return read_single_column_signal(filename)
+    
+    # Try standard format first
     try:
-        N = int(lines[0].strip())
-    except Exception:
-        return [], []
-    for line in lines[1:1+N]:
-        parts = line.strip().split()
-        if len(parts) >= 2:
-            try:
+        header_lines = lines[:2]
+        data_lines = lines[2:]
+        N = int(data_lines[0].strip())
+        for line in data_lines[1:1+N]:
+            parts = line.strip().split()
+            if len(parts) >= 2:
                 idx = int(parts[0])
                 val = float(parts[1])
                 indices.append(idx)
                 values.append(val)
-            except:
-                continue
-    return indices, values
+        if values:  # Standard format worked
+            return indices, values
+    except Exception:
+        pass
+    
+    # Fallback: try single-column format (values only, one per line)
+    return read_single_column_signal(filename)
 
 def read_amp_phase_file(filename):
     """
@@ -471,35 +505,212 @@ if not t:
     t, signal = [0], [0.0]
 
 root = tk.Tk()
-root.title("Signal Plot GUI - with DFT/IDFT")
+root.title("DSP Signal Processing Suite")
+root.geometry("1200x900")
 
-# ... (rest of GUI setup is unchanged until we reach the buttons) ...
+# ---------------------- Modern Styling ----------------------
+# Color scheme
+BG_COLOR = "#1e2330"          # Dark blue-gray background
+FRAME_BG = "#2a3142"          # Slightly lighter frame background
+ACCENT_COLOR = "#4a9eff"      # Bright blue accent
+ACCENT_HOVER = "#6ab4ff"      # Lighter blue for hover
+TEXT_COLOR = "#ffffff"        # White text
+SECONDARY_TEXT = "#a8b4c4"    # Gray text
+BUTTON_BG = "#3d4659"         # Button background
+ENTRY_BG = "#3d4659"          # Entry background
+SUCCESS_COLOR = "#4ade80"     # Green for success
+WARNING_COLOR = "#f59e0b"     # Orange for warning
 
-# We need to find where compute_convolution_and_plot was and replace it.
-# It was around line 596.
+# Configure root window
+root.configure(bg=BG_COLOR)
 
-# ...
+# Configure ttk styles
+from tkinter import ttk
+style = ttk.Style()
+style.theme_use('clam')
 
-# ---------------------- Tasks (MovingAvg, Derivatives, Conv) ----------------------
-# (We are replacing the function definition, so we don't need to redeclare root/frames if we target the function)
+# Configure button style
+style.configure('TButton',
+    background=BUTTON_BG,
+    foreground=TEXT_COLOR,
+    font=('Segoe UI', 9, 'bold'),
+    borderwidth=0,
+    focuscolor='none',
+    padding=(10, 5))
+style.map('TButton',
+    background=[('active', ACCENT_COLOR), ('pressed', ACCENT_HOVER)],
+    foreground=[('active', TEXT_COLOR)])
 
+# Accent button style
+style.configure('Accent.TButton',
+    background=ACCENT_COLOR,
+    foreground=TEXT_COLOR,
+    font=('Segoe UI', 9, 'bold'),
+    borderwidth=0,
+    padding=(12, 6))
+style.map('Accent.TButton',
+    background=[('active', ACCENT_HOVER), ('pressed', '#3d8eef')])
 
-fig, ax = plt.subplots(figsize=(9,4))
-ax.plot(t, signal, marker='o')
-ax.set_title("Original Signal (Signal1.txt)")
-ax.set_xlabel("Time (s)")
-ax.set_ylabel("Amplitude")
-ax.grid(True)
+# Configure label style
+style.configure('TLabel',
+    background=FRAME_BG,
+    foreground=TEXT_COLOR,
+    font=('Segoe UI', 9))
 
-canvas = FigureCanvasTkAgg(fig, master=root)
+style.configure('Header.TLabel',
+    background=FRAME_BG,
+    foreground=ACCENT_COLOR,
+    font=('Segoe UI', 10, 'bold'))
+
+# Configure frame style
+style.configure('TFrame', background=FRAME_BG)
+style.configure('Card.TFrame', background=FRAME_BG)
+
+# Configure labelframe style
+style.configure('TLabelframe', background=FRAME_BG, foreground=TEXT_COLOR)
+style.configure('TLabelframe.Label', 
+    background=FRAME_BG, 
+    foreground=ACCENT_COLOR,
+    font=('Segoe UI', 10, 'bold'))
+
+# Configure entry style
+style.configure('TEntry',
+    fieldbackground=ENTRY_BG,
+    foreground=TEXT_COLOR,
+    insertcolor=TEXT_COLOR,
+    borderwidth=1,
+    relief='flat')
+
+# Configure checkbutton
+style.configure('TCheckbutton',
+    background=FRAME_BG,
+    foreground=TEXT_COLOR,
+    font=('Segoe UI', 9))
+style.map('TCheckbutton',
+    background=[('active', FRAME_BG)])
+
+# Configure radiobutton
+style.configure('TRadiobutton',
+    background=FRAME_BG,
+    foreground=TEXT_COLOR,
+    font=('Segoe UI', 9))
+style.map('TRadiobutton',
+    background=[('active', FRAME_BG)])
+
+# Custom styled entry that works with tk
+def create_styled_entry(parent, width=8, **kwargs):
+    entry = tk.Entry(parent, width=width, 
+                     bg=ENTRY_BG, fg=TEXT_COLOR, 
+                     insertbackground=TEXT_COLOR,
+                     font=('Segoe UI', 9),
+                     relief='flat', bd=2,
+                     highlightthickness=1,
+                     highlightcolor=ACCENT_COLOR,
+                     highlightbackground=BUTTON_BG,
+                     **kwargs)
+    return entry
+
+# Custom styled button using tk (for consistent hover effects)
+def create_styled_button(parent, text, command, accent=False, **kwargs):
+    bg = ACCENT_COLOR if accent else BUTTON_BG
+    hover_bg = ACCENT_HOVER if accent else ACCENT_COLOR
+    btn = tk.Button(parent, text=text, command=command,
+                    bg=bg, fg=TEXT_COLOR,
+                    font=('Segoe UI', 9, 'bold'),
+                    relief='flat', bd=0,
+                    padx=12, pady=5,
+                    cursor='hand2',
+                    activebackground=hover_bg,
+                    activeforeground=TEXT_COLOR,
+                    **kwargs)
+    # Hover effects
+    btn.bind('<Enter>', lambda e: btn.configure(bg=hover_bg))
+    btn.bind('<Leave>', lambda e: btn.configure(bg=bg))
+    return btn
+
+# Custom styled label
+def create_styled_label(parent, text, header=False, **kwargs):
+    font = ('Segoe UI', 10, 'bold') if header else ('Segoe UI', 9)
+    fg = ACCENT_COLOR if header else TEXT_COLOR
+    label = tk.Label(parent, text=text, bg=FRAME_BG, fg=fg, font=font, **kwargs)
+    return label
+
+# Custom styled frame
+def create_styled_frame(parent, **kwargs):
+    frame = tk.Frame(parent, bg=FRAME_BG, **kwargs)
+    return frame
+
+# Custom styled labelframe
+def create_styled_labelframe(parent, text, **kwargs):
+    lf = tk.LabelFrame(parent, text=text, 
+                       bg=FRAME_BG, fg=ACCENT_COLOR,
+                       font=('Segoe UI', 10, 'bold'),
+                       bd=1, relief='solid',
+                       highlightbackground=BUTTON_BG,
+                       **kwargs)
+    return lf
+
+# ---------------------- Main container ----------------------
+main_container = tk.Frame(root, bg=BG_COLOR)
+main_container.pack(fill='both', expand=True, padx=10, pady=10)
+
+# Title bar
+title_frame = tk.Frame(main_container, bg=BG_COLOR)
+title_frame.pack(fill='x', pady=(0, 10))
+title_label = tk.Label(title_frame, text="🎵 DSP Signal Processing Suite", 
+                       bg=BG_COLOR, fg=TEXT_COLOR,
+                       font=('Segoe UI', 16, 'bold'))
+title_label.pack(side='left')
+
+# Plot styling
+plt.style.use('dark_background')
+fig, ax = plt.subplots(figsize=(10, 4), facecolor=BG_COLOR)
+ax.set_facecolor(FRAME_BG)
+ax.plot(t, signal, marker='o', color=ACCENT_COLOR, linewidth=1.5, markersize=4)
+ax.set_title("Original Signal (Signal1.txt)", color=TEXT_COLOR, fontsize=11)
+ax.set_xlabel("Time (s)", color=SECONDARY_TEXT)
+ax.set_ylabel("Amplitude", color=SECONDARY_TEXT)
+ax.tick_params(colors=SECONDARY_TEXT)
+ax.grid(True, alpha=0.3, color=BUTTON_BG)
+for spine in ax.spines.values():
+    spine.set_color(BUTTON_BG)
+
+# Canvas for plot
+canvas_frame = tk.Frame(main_container, bg=FRAME_BG, bd=1, relief='solid')
+canvas_frame.pack(fill='x', pady=(0, 10))
+canvas = FigureCanvasTkAgg(fig, master=canvas_frame)
 canvas.draw()
-canvas.get_tk_widget().pack()
+canvas.get_tk_widget().pack(padx=5, pady=5)
+
+# Scrollable frame for controls
+controls_canvas = tk.Canvas(main_container, bg=BG_COLOR, highlightthickness=0)
+scrollbar = tk.Scrollbar(main_container, orient="vertical", command=controls_canvas.yview)
+scrollable_frame = tk.Frame(controls_canvas, bg=BG_COLOR)
+
+scrollable_frame.bind(
+    "<Configure>",
+    lambda e: controls_canvas.configure(scrollregion=controls_canvas.bbox("all"))
+)
+
+controls_canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+controls_canvas.configure(yscrollcommand=scrollbar.set)
+
+# Mouse wheel scrolling
+def on_mousewheel(event):
+    controls_canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+controls_canvas.bind_all("<MouseWheel>", on_mousewheel)
+
+controls_canvas.pack(side="left", fill="both", expand=True)
+scrollbar.pack(side="right", fill="y")
 
 # ---------- top controls ----------
-top_frame = tk.Frame(root); top_frame.pack(pady=6, fill='x')
+top_frame = create_styled_labelframe(scrollable_frame, text="Basic Operations")
+top_frame.pack(pady=6, fill='x', padx=5)
 
 # Amplify
-entry_amp = tk.Entry(top_frame, width=8); entry_amp.insert(0, "1"); entry_amp.pack(side='left', padx=6)
+entry_amp = create_styled_entry(top_frame, width=8)
+entry_amp.insert(0, "1")
+entry_amp.pack(side='left', padx=6)
 def amplify_signal():
     try:
         factor = float(entry_amp.get())
@@ -510,7 +721,7 @@ def amplify_signal():
         messagebox.showwarning("File Error", "Signal1.txt not found or empty"); return
     arr = np.array(s1) * factor
     ax.clear(); ax.plot(t1, arr, marker='o'); ax.set_title("Amplified Signal"); ax.grid(True); canvas.draw()
-tk.Button(top_frame, text="Amplify", command=amplify_signal).pack(side='left', padx=6)
+create_styled_button(top_frame, text="Amplify", command=amplify_signal).pack(side='left', padx=6)
 
 # Add / subtract
 def add_signals():
@@ -522,7 +733,7 @@ def add_signals():
     d1 = dict(zip(t1, s1)); d2 = dict(zip(t2, s2))
     summed = [d1.get(i, 0.0) + d2.get(i, 0.0) for i in all_idx]
     ax.clear(); ax.plot(all_idx, summed, marker='o'); ax.set_title("Added Signals"); ax.grid(True); canvas.draw()
-tk.Button(top_frame, text="Add two signals", command=add_signals).pack(side='left', padx=6)
+create_styled_button(top_frame, text="Add", command=add_signals).pack(side='left', padx=6)
 
 def subtract_signals():
     t1, s1 = read_signal_from_file("Signal1.txt")
@@ -533,10 +744,12 @@ def subtract_signals():
     d1 = dict(zip(t1, s1)); d2 = dict(zip(t2, s2))
     sub = [d1.get(i,0.0) - d2.get(i,0.0) for i in all_idx]
     ax.clear(); ax.plot(all_idx, sub, marker='o'); ax.set_title("Subtracted Signals (1 - 2)"); ax.grid(True); canvas.draw()
-tk.Button(top_frame, text="Subtract two signals", command=subtract_signals).pack(side='left', padx=6)
+create_styled_button(top_frame, text="Subtract", command=subtract_signals).pack(side='left', padx=6)
 
 # Delay Right
-entry_shift = tk.Entry(top_frame, width=8); entry_shift.insert(0, "1"); entry_shift.pack(side='left', padx=6)
+entry_shift = create_styled_entry(top_frame, width=8)
+entry_shift.insert(0, "1")
+entry_shift.pack(side='left', padx=6)
 def delay_right():
     try:
         shift = int(entry_shift.get())
@@ -566,7 +779,8 @@ def show_original():
 tk.Button(top_frame, text="Revert to original", command=show_original).pack(side='left', padx=6)
 
 # ------------------- Generation frame -------------------
-gen_frame = tk.Frame(root); gen_frame.pack(pady=6, fill='x')
+gen_frame = create_styled_labelframe(scrollable_frame, text="Signal Generation")
+gen_frame.pack(pady=6, fill='x', padx=5)
 wave_type = tk.StringVar(value='sin')
 tk.Label(gen_frame, text="Wave Type:").pack(side='left', padx=6)
 tk.Radiobutton(gen_frame, text="Sine", variable=wave_type, value='sin').pack(side='left')
@@ -624,7 +838,8 @@ def generate_signals():
 tk.Button(gen_frame, text="Generate Signals", command=generate_signals).pack(side='left', padx=8)
 
 # ---------------------- Quantization ----------------------
-quant_frame = tk.Frame(root); quant_frame.pack(pady=6, fill='x')
+quant_frame = create_styled_labelframe(scrollable_frame, text="Quantization")
+quant_frame.pack(pady=6, fill='x', padx=5)
 tk.Label(quant_frame, text="Quantization Levels:").pack(side='left', padx=6)
 entry_levels = tk.Entry(quant_frame, width=8); entry_levels.pack(side='left', padx=6)
 tk.Label(quant_frame, text="or Bits:").pack(side='left', padx=6)
@@ -723,7 +938,8 @@ def load_and_quantize():
 tk.Button(quant_frame, text="Quantize Signal...", command=load_and_quantize).pack(side='left', padx=8)
 
 # ---------------------- Tasks (MovingAvg, Derivatives, Conv) ----------------------
-tasks_frame = tk.Frame(root); tasks_frame.pack(pady=6, fill='x')
+tasks_frame = create_styled_labelframe(scrollable_frame, text="Signal Processing Tasks")
+tasks_frame.pack(pady=6, fill='x', padx=5)
 tk.Label(tasks_frame, text="Moving Average Window:").pack(side='left', padx=6)
 entry_window = tk.Entry(tasks_frame, width=6); entry_window.insert(0,"3"); entry_window.pack(side='left', padx=6)
 
@@ -876,8 +1092,8 @@ def compute_correlation(indices1, values1, indices2, values2, periodic=True, nor
         
     return list(range(N)), r12
 
-corr_frame = tk.Frame(root); corr_frame.pack(pady=8, fill='x')
-tk.Label(corr_frame, text="Correlation:").pack(side='left', padx=6)
+corr_frame = create_styled_labelframe(scrollable_frame, text="Correlation")
+corr_frame.pack(pady=8, fill='x', padx=5)
 
 corr_periodic_var = tk.BooleanVar(value=True)
 tk.Checkbutton(corr_frame, text="Periodic", variable=corr_periodic_var).pack(side='left', padx=6)
@@ -946,10 +1162,12 @@ def compute_time_delay(indices1, values1, indices2, values2, fs):
     delay = max_idx / fs
     return delay
 
-delay_frame = tk.Frame(root); delay_frame.pack(pady=8, fill='x')
-tk.Label(delay_frame, text="Time Delay Analysis:").pack(side='left', padx=6)
-tk.Label(delay_frame, text="Fs:").pack(side='left', padx=2)
-entry_fs_delay = tk.Entry(delay_frame, width=6); entry_fs_delay.insert(0, "100"); entry_fs_delay.pack(side='left', padx=2)
+delay_frame = create_styled_labelframe(scrollable_frame, text="Time Delay Analysis")
+delay_frame.pack(pady=8, fill='x', padx=5)
+create_styled_label(delay_frame, text="Fs:").pack(side='left', padx=2)
+entry_fs_delay = create_styled_entry(delay_frame, width=6)
+entry_fs_delay.insert(0, "100")
+entry_fs_delay.pack(side='left', padx=2)
 
 def run_time_delay():
     fn1 = filedialog.askopenfilename(title="Select Signal 1", filetypes=[("Text files","*.txt"),("All files","*.*")])
@@ -974,13 +1192,378 @@ def run_time_delay():
 
 tk.Button(delay_frame, text="Compute Delay", command=run_time_delay).pack(side='left', padx=6)
 
+# ---------------------- Signal Classification (Point 3) ----------------------
+classify_frame = create_styled_labelframe(scrollable_frame, text="Signal Classification (Correlation)")
+classify_frame.pack(pady=8, fill='x', padx=5)
+
+def classify_signal():
+    """
+    Classify an input signal as Class A or Class B based on correlation.
+    
+    Algorithm:
+    1. Load input signal
+    2. Load all template signals for Class A
+    3. Load all template signals for Class B
+    4. For each class, compute normalized correlation between input and each template
+    5. Find max correlation for each comparison
+    6. Average the max correlations for each class
+    7. Classify based on which class has higher average
+    """
+    # Get input signal
+    input_fn = filedialog.askopenfilename(title="Select Input Signal to Classify", 
+                                           filetypes=[("Text files","*.txt"),("All files","*.*")])
+    if not input_fn: 
+        return
+    
+    i_input, v_input = read_signal_from_file(input_fn)
+    if not v_input:
+        messagebox.showwarning("Error", "Could not read input signal")
+        return
+    
+    # Get Class A templates folder
+    class_a_folder = filedialog.askdirectory(title="Select Folder Containing Class A Templates")
+    if not class_a_folder:
+        return
+    
+    # Get Class B templates folder    
+    class_b_folder = filedialog.askdirectory(title="Select Folder Containing Class B Templates")
+    if not class_b_folder:
+        return
+    
+    # Load all template signals from each class folder
+    def load_templates_from_folder(folder):
+        templates = []
+        for fname in os.listdir(folder):
+            if fname.endswith('.txt'):
+                fpath = os.path.join(folder, fname)
+                i_temp, v_temp = read_signal_from_file(fpath)
+                if v_temp:
+                    templates.append((fname, i_temp, v_temp))
+        return templates
+    
+    class_a_templates = load_templates_from_folder(class_a_folder)
+    class_b_templates = load_templates_from_folder(class_b_folder)
+    
+    if not class_a_templates:
+        messagebox.showwarning("Error", "No valid template files found in Class A folder")
+        return
+    if not class_b_templates:
+        messagebox.showwarning("Error", "No valid template files found in Class B folder")
+        return
+    
+    # Compute max correlation with each template in each class
+    def compute_max_corr_with_templates(input_indices, input_values, templates):
+        max_corrs = []
+        for fname, t_indices, t_values in templates:
+            # Compute normalized correlation
+            _, r12 = compute_correlation(input_indices, input_values, t_indices, t_values, 
+                                         periodic=True, norm_mode='normalized')
+            # Get max correlation value
+            max_corr = max(r12)
+            max_corrs.append((fname, max_corr))
+        return max_corrs
+    
+    class_a_corrs = compute_max_corr_with_templates(i_input, v_input, class_a_templates)
+    class_b_corrs = compute_max_corr_with_templates(i_input, v_input, class_b_templates)
+    
+    # Compute average of max correlations for each class
+    avg_a = sum(mc for _, mc in class_a_corrs) / len(class_a_corrs) if class_a_corrs else 0
+    avg_b = sum(mc for _, mc in class_b_corrs) / len(class_b_corrs) if class_b_corrs else 0
+    
+    # Classification decision
+    if avg_a > avg_b:
+        classification = "Class A"
+    else:
+        classification = "Class B"
+    
+    # Show results
+    result_msg = f"CLASSIFICATION RESULT: {classification}\n\n"
+    result_msg += f"Average Max Correlation with Class A: {avg_a:.6f}\n"
+    result_msg += f"Average Max Correlation with Class B: {avg_b:.6f}\n\n"
+    result_msg += "Details:\n"
+    result_msg += "Class A Templates:\n"
+    for fname, mc in class_a_corrs:
+        result_msg += f"  - {fname}: max_corr = {mc:.6f}\n"
+    result_msg += "\nClass B Templates:\n"
+    for fname, mc in class_b_corrs:
+        result_msg += f"  - {fname}: max_corr = {mc:.6f}\n"
+    
+    # Show in popup
+    top = tk.Toplevel(root)
+    top.title("Classification Result")
+    txt = tk.Text(top, width=60, height=25)
+    txt.pack(padx=6, pady=6)
+    txt.insert('end', result_msg)
+    txt.config(state='disabled')
+    
+    # Plot the correlations
+    ax.clear()
+    labels_a = [f"A:{fname[:8]}" for fname, _ in class_a_corrs]
+    labels_b = [f"B:{fname[:8]}" for fname, _ in class_b_corrs]
+    values_a = [mc for _, mc in class_a_corrs]
+    values_b = [mc for _, mc in class_b_corrs]
+    
+    all_labels = labels_a + labels_b
+    all_values = values_a + values_b
+    colors = ['blue'] * len(labels_a) + ['red'] * len(labels_b)
+    
+    bars = ax.bar(range(len(all_labels)), all_values, color=colors)
+    ax.set_xticks(range(len(all_labels)))
+    ax.set_xticklabels(all_labels, rotation=45, ha='right', fontsize=8)
+    ax.axhline(y=avg_a, color='blue', linestyle='--', label=f'Avg A: {avg_a:.4f}')
+    ax.axhline(y=avg_b, color='red', linestyle='--', label=f'Avg B: {avg_b:.4f}')
+    ax.set_title(f"Classification: {classification}")
+    ax.set_ylabel("Max Correlation")
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    canvas.draw()
+    
+    messagebox.showinfo("Classification", f"Signal classified as: {classification}\n\nAvg Class A: {avg_a:.6f}\nAvg Class B: {avg_b:.6f}")
+
+tk.Button(classify_frame, text="Classify Signal (Select Folders)", command=classify_signal).pack(side='left', padx=6)
+
+# Alternative: Classify using file selection (for individual template files)
+def classify_signal_files():
+    """
+    Classify an input signal by selecting individual template files.
+    """
+    # Get input signal
+    input_fn = filedialog.askopenfilename(title="Select Input Signal to Classify", 
+                                           filetypes=[("Text files","*.txt"),("All files","*.*")])
+    if not input_fn: 
+        return
+    
+    i_input, v_input = read_signal_from_file(input_fn)
+    if not v_input:
+        messagebox.showwarning("Error", "Could not read input signal")
+        return
+    
+    # Get Class A templates (multiple file selection)
+    messagebox.showinfo("Class A", "Now select ALL template files for Class A (hold Ctrl to select multiple)")
+    class_a_files = filedialog.askopenfilenames(title="Select Class A Template Files", 
+                                                 filetypes=[("Text files","*.txt"),("All files","*.*")])
+    if not class_a_files:
+        return
+    
+    # Get Class B templates (multiple file selection)
+    messagebox.showinfo("Class B", "Now select ALL template files for Class B (hold Ctrl to select multiple)")
+    class_b_files = filedialog.askopenfilenames(title="Select Class B Template Files", 
+                                                 filetypes=[("Text files","*.txt"),("All files","*.*")])
+    if not class_b_files:
+        return
+    
+    # Load templates
+    def load_templates_from_files(file_list):
+        templates = []
+        for fpath in file_list:
+            fname = os.path.basename(fpath)
+            i_temp, v_temp = read_signal_from_file(fpath)
+            if v_temp:
+                templates.append((fname, i_temp, v_temp))
+        return templates
+    
+    class_a_templates = load_templates_from_files(class_a_files)
+    class_b_templates = load_templates_from_files(class_b_files)
+    
+    if not class_a_templates:
+        messagebox.showwarning("Error", "No valid template files found in Class A selection")
+        return
+    if not class_b_templates:
+        messagebox.showwarning("Error", "No valid template files found in Class B selection")
+        return
+    
+    # Compute max correlation with each template in each class
+    def compute_max_corr_with_templates(input_indices, input_values, templates):
+        max_corrs = []
+        for fname, t_indices, t_values in templates:
+            _, r12 = compute_correlation(input_indices, input_values, t_indices, t_values, 
+                                         periodic=True, norm_mode='normalized')
+            max_corr = max(r12)
+            max_corrs.append((fname, max_corr))
+        return max_corrs
+    
+    class_a_corrs = compute_max_corr_with_templates(i_input, v_input, class_a_templates)
+    class_b_corrs = compute_max_corr_with_templates(i_input, v_input, class_b_templates)
+    
+    # Compute average of max correlations
+    avg_a = sum(mc for _, mc in class_a_corrs) / len(class_a_corrs) if class_a_corrs else 0
+    avg_b = sum(mc for _, mc in class_b_corrs) / len(class_b_corrs) if class_b_corrs else 0
+    
+    # Classification
+    classification = "Class A" if avg_a > avg_b else "Class B"
+    
+    # Show results
+    result_msg = f"CLASSIFICATION RESULT: {classification}\n\n"
+    result_msg += f"Average Max Correlation with Class A: {avg_a:.6f}\n"
+    result_msg += f"Average Max Correlation with Class B: {avg_b:.6f}\n\n"
+    result_msg += "Details:\n"
+    result_msg += "Class A Templates:\n"
+    for fname, mc in class_a_corrs:
+        result_msg += f"  - {fname}: max_corr = {mc:.6f}\n"
+    result_msg += "\nClass B Templates:\n"
+    for fname, mc in class_b_corrs:
+        result_msg += f"  - {fname}: max_corr = {mc:.6f}\n"
+    
+    top = tk.Toplevel(root)
+    top.title("Classification Result")
+    txt = tk.Text(top, width=60, height=25)
+    txt.pack(padx=6, pady=6)
+    txt.insert('end', result_msg)
+    txt.config(state='disabled')
+    
+    # Plot
+    ax.clear()
+    labels_a = [f"A:{fname[:8]}" for fname, _ in class_a_corrs]
+    labels_b = [f"B:{fname[:8]}" for fname, _ in class_b_corrs]
+    values_a = [mc for _, mc in class_a_corrs]
+    values_b = [mc for _, mc in class_b_corrs]
+    
+    all_labels = labels_a + labels_b
+    all_values = values_a + values_b
+    colors = ['blue'] * len(labels_a) + ['red'] * len(labels_b)
+    
+    bars = ax.bar(range(len(all_labels)), all_values, color=colors)
+    ax.set_xticks(range(len(all_labels)))
+    ax.set_xticklabels(all_labels, rotation=45, ha='right', fontsize=8)
+    ax.axhline(y=avg_a, color='blue', linestyle='--', label=f'Avg A: {avg_a:.4f}')
+    ax.axhline(y=avg_b, color='red', linestyle='--', label=f'Avg B: {avg_b:.4f}')
+    ax.set_title(f"Classification: {classification}")
+    ax.set_ylabel("Max Correlation")
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    canvas.draw()
+    
+    messagebox.showinfo("Classification", f"Signal classified as: {classification}\n\nAvg Class A: {avg_a:.6f}\nAvg Class B: {avg_b:.6f}")
+
+tk.Button(classify_frame, text="Classify Signal (Select Files)", command=classify_signal_files).pack(side='left', padx=6)
+
+# Test case buttons for point3 Files
+def run_classification_test(test_file, expected_class="Unknown"):
+    """
+    Run classification test with predefined Class 1 and Class 2 folders.
+    Class 1 = down signals, Class 2 = up signals
+    """
+    base_dir = "point3 Files"
+    class1_folder = os.path.join(base_dir, "Class 1")  # down signals
+    class2_folder = os.path.join(base_dir, "Class 2")  # up signals
+    test_path = os.path.join(base_dir, "Test Signals", test_file)
+    
+    if not os.path.exists(test_path):
+        messagebox.showwarning("Error", f"Test file not found: {test_path}")
+        return
+    
+    i_input, v_input = read_signal_from_file(test_path)
+    if not v_input:
+        messagebox.showwarning("Error", "Could not read input signal")
+        return
+    
+    # Load templates from each class folder
+    def load_templates_from_folder(folder):
+        templates = []
+        if not os.path.exists(folder):
+            return templates
+        for fname in os.listdir(folder):
+            if fname.endswith('.txt'):
+                fpath = os.path.join(folder, fname)
+                i_temp, v_temp = read_signal_from_file(fpath)
+                if v_temp:
+                    templates.append((fname, i_temp, v_temp))
+        return templates
+    
+    class1_templates = load_templates_from_folder(class1_folder)
+    class2_templates = load_templates_from_folder(class2_folder)
+    
+    if not class1_templates:
+        messagebox.showwarning("Error", f"No templates found in {class1_folder}")
+        return
+    if not class2_templates:
+        messagebox.showwarning("Error", f"No templates found in {class2_folder}")
+        return
+    
+    # Compute max correlation with each template
+    def compute_max_corr_with_templates(input_indices, input_values, templates):
+        max_corrs = []
+        for fname, t_indices, t_values in templates:
+            _, r12 = compute_correlation(input_indices, input_values, t_indices, t_values, 
+                                         periodic=True, norm_mode='normalized')
+            max_corr = max(r12)
+            max_corrs.append((fname, max_corr))
+        return max_corrs
+    
+    class1_corrs = compute_max_corr_with_templates(i_input, v_input, class1_templates)
+    class2_corrs = compute_max_corr_with_templates(i_input, v_input, class2_templates)
+    
+    # Compute averages
+    avg_1 = sum(mc for _, mc in class1_corrs) / len(class1_corrs) if class1_corrs else 0
+    avg_2 = sum(mc for _, mc in class2_corrs) / len(class2_corrs) if class2_corrs else 0
+    
+    # Classification
+    classification = "Class 1 (Down)" if avg_1 > avg_2 else "Class 2 (Up)"
+    
+    # Show results
+    result_msg = f"Test File: {test_file}\n"
+    result_msg += f"Expected: {expected_class}\n\n"
+    result_msg += f"CLASSIFICATION RESULT: {classification}\n\n"
+    result_msg += f"Average Max Correlation with Class 1 (Down): {avg_1:.6f}\n"
+    result_msg += f"Average Max Correlation with Class 2 (Up): {avg_2:.6f}\n\n"
+    result_msg += "Details:\n"
+    result_msg += "Class 1 (Down) Templates:\n"
+    for fname, mc in class1_corrs:
+        result_msg += f"  - {fname}: max_corr = {mc:.6f}\n"
+    result_msg += "\nClass 2 (Up) Templates:\n"
+    for fname, mc in class2_corrs:
+        result_msg += f"  - {fname}: max_corr = {mc:.6f}\n"
+    
+    top = tk.Toplevel(root)
+    top.title(f"Classification: {test_file}")
+    txt = tk.Text(top, width=60, height=25)
+    txt.pack(padx=6, pady=6)
+    txt.insert('end', result_msg)
+    txt.config(state='disabled')
+    
+    # Plot
+    ax.clear()
+    labels_1 = [f"Down:{fname[:6]}" for fname, _ in class1_corrs]
+    labels_2 = [f"Up:{fname[:4]}" for fname, _ in class2_corrs]
+    values_1 = [mc for _, mc in class1_corrs]
+    values_2 = [mc for _, mc in class2_corrs]
+    
+    all_labels = labels_1 + labels_2
+    all_values = values_1 + values_2
+    colors = ['blue'] * len(labels_1) + ['red'] * len(labels_2)
+    
+    bars = ax.bar(range(len(all_labels)), all_values, color=colors)
+    ax.set_xticks(range(len(all_labels)))
+    ax.set_xticklabels(all_labels, rotation=45, ha='right', fontsize=8)
+    ax.axhline(y=avg_1, color='blue', linestyle='--', label=f'Avg Down: {avg_1:.4f}')
+    ax.axhline(y=avg_2, color='red', linestyle='--', label=f'Avg Up: {avg_2:.4f}')
+    ax.set_title(f"Classification: {classification} ({test_file})")
+    ax.set_ylabel("Max Correlation")
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    canvas.draw()
+    
+    messagebox.showinfo("Classification Test", f"Test: {test_file}\nExpected: {expected_class}\n\nResult: {classification}\n\nAvg Class 1 (Down): {avg_1:.6f}\nAvg Class 2 (Up): {avg_2:.6f}")
+
+# Create test buttons row
+classify_test_row = create_styled_frame(classify_frame)
+classify_test_row.pack(fill='x', pady=2)
+create_styled_label(classify_test_row, text="Test Cases:").pack(side='left', padx=4)
+tk.Button(classify_test_row, text="Test1 (Down)", 
+          command=lambda: run_classification_test("Test1.txt", "Class 1 (Down)")).pack(side='left', padx=2)
+tk.Button(classify_test_row, text="Test2 (Up)", 
+          command=lambda: run_classification_test("Test2.txt", "Class 2 (Up)")).pack(side='left', padx=2)
+
 # Compare DFT amplitude/phase with expected file
 # Compare DFT amplitude/phase with expected file
 # (Function definition moved to helper section)
 
 # ---------------------- DFT / IDFT UI ----------------------
-dft_frame = tk.Frame(root); dft_frame.pack(pady=8, fill='x')
-tk.Label(dft_frame, text="DFT / IDFT:").pack(side='left', padx=6)
+dft_frame = create_styled_labelframe(scrollable_frame, text="DFT / IDFT")
+dft_frame.pack(pady=8, fill='x', padx=5)
 
 def run_compute_dft():
     fn = filedialog.askopenfilename(title="Select Signal for DFT", filetypes=[("Text files","*.txt"),("All files","*.*")])
@@ -1076,11 +1659,12 @@ tk.Button(dft_frame, text="Compute IDFT", command=run_compute_idft).pack(side='l
 tk.Button(dft_frame, text="Compare two amp/phase files", command=compare_dft_files).pack(side='left', padx=6)
 
 # ---------------------- FIR Filter Design (Task 7) ----------------------
-fir_frame = tk.LabelFrame(root, text="FIR Filter Design (Task 7)", padx=5, pady=5)
-fir_frame.pack(pady=8, fill='x', padx=10)
+fir_frame = create_styled_labelframe(scrollable_frame, text="FIR Filter Design (Task 7)")
+fir_frame.pack(pady=8, fill='x', padx=5)
 
 # Row 1: Filter Type and Sampling Frequency
-fir_row1 = tk.Frame(fir_frame); fir_row1.pack(fill='x', pady=2)
+fir_row1 = create_styled_frame(fir_frame)
+fir_row1.pack(fill='x', pady=2)
 tk.Label(fir_row1, text="Filter Type:").pack(side='left', padx=4)
 fir_filter_type = tk.StringVar(value="Low pass")
 fir_type_menu = tk.OptionMenu(fir_row1, fir_filter_type, "Low pass", "High pass", "Band pass", "Band stop")
@@ -1096,7 +1680,8 @@ tk.Label(fir_row1, text="Transition Band (Hz):").pack(side='left', padx=4)
 entry_fir_trans = tk.Entry(fir_row1, width=6); entry_fir_trans.insert(0, "500"); entry_fir_trans.pack(side='left', padx=4)
 
 # Row 2: Cutoff Frequencies
-fir_row2 = tk.Frame(fir_frame); fir_row2.pack(fill='x', pady=2)
+fir_row2 = create_styled_frame(fir_frame)
+fir_row2.pack(fill='x', pady=2)
 tk.Label(fir_row2, text="Cutoff Fc1 (Hz):").pack(side='left', padx=4)
 entry_fir_fc1 = tk.Entry(fir_row2, width=8); entry_fir_fc1.insert(0, "1500"); entry_fir_fc1.pack(side='left', padx=4)
 
@@ -1235,14 +1820,15 @@ def apply_fir_filter_fourier():
     txt.config(state='disabled')
 
 # Row 3: Buttons
-fir_row3 = tk.Frame(fir_frame); fir_row3.pack(fill='x', pady=4)
+fir_row3 = create_styled_frame(fir_frame)
+fir_row3.pack(fill='x', pady=4)
 tk.Button(fir_row3, text="Design Filter", command=run_design_fir_filter).pack(side='left', padx=4)
 tk.Button(fir_row3, text="Apply Filter (Convolution)", command=apply_fir_filter_to_signal).pack(side='left', padx=4)
 tk.Button(fir_row3, text="Apply Filter (Fourier)", command=apply_fir_filter_fourier).pack(side='left', padx=4)
 
 # ---------------------- FIR Test Cases (Task 7) ----------------------
-fir_test_frame = tk.LabelFrame(root, text="FIR Filter Test Cases (Task 7)", padx=5, pady=5)
-fir_test_frame.pack(pady=8, fill='x', padx=10)
+fir_test_frame = create_styled_labelframe(scrollable_frame, text="FIR Filter Test Cases (Task 7)")
+fir_test_frame.pack(pady=8, fill='x', padx=5)
 
 def run_fir_test_case(test_name, filt_type, samp_freq, atten_stop, cutoff1, cutoff2, trans_band, coeff_file=None, sig_file=None, ref_file=None, use_fourier=False):
     win_type = select_window_type(atten_stop)
